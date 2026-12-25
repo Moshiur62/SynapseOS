@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import { apiDelete, apiPatch, apiPost, apiPut } from "@/lib/api";
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
 import { useResource } from "@/lib/use-resource";
 import { Button, Field, Form, Modal, Notice, SelectField, TextArea } from "./primitives";
 import { ModulePage, RecordsTable, StatusPill, Tabs, useSessionUser } from "./workspace-kit";
@@ -10,9 +10,12 @@ import type { Column } from "./workspace-kit";
 
 type Department = { id: string; name: string; companyId?: string | null; company?: { name: string } | null; _count?: { users: number; employees: number } };
 type Company = { id: string; name: string; currency: string; _count?: { departments: number } };
-type AdminUser = { id: string; name: string; email: string; status: string; createdAt: string; department?: { name: string } | null; roles: { role: { id: string; name: string } }[] };
+type AdminUser = { id: string; name: string; email: string; status: string; createdAt: string; department?: { id: string; name: string } | null; roles: { role: { id: string; name: string } }[]; _count?: { sessions: number } };
+type AdminUserPage = { items: AdminUser[]; total: number; page: number; pageSize: number };
 type Permission = { id: string; key: string };
 type Role = { id: string; name: string; permissions: { permission: Permission }[]; _count?: { users: number } };
+type UserActivity = { audit: { id: string; action: string; createdAt: string; metadata?: unknown }[]; loginHistory: { id: string; success: boolean; ipAddress: string | null; userAgent: string | null; createdAt: string }[] };
+type UserSession = { id: string; createdAt: string; lastUsedAt: string; expiresAt: string; revokedAt: string | null; rememberMe: boolean; ipAddress: string | null; userAgent: string | null };
 type AgentTool = { name: string; permissionKey: string; inputSchema: unknown; isActive: boolean };
 type Agent = { id: string; name: string; description?: string | null; systemPrompt: string; isActive: boolean; tools: AgentTool[] };
 
@@ -26,29 +29,40 @@ export function SettingsClient() {
   const [editingDepartment, setEditingDepartment] = useState<Department | null>(null);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [assigningUser, setAssigningUser] = useState<AdminUser | null>(null);
+  const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
+  const [activityUser, setActivityUser] = useState<AdminUser | null>(null);
+  const [activity, setActivity] = useState<UserActivity | null>(null);
+  const [sessionsUser, setSessionsUser] = useState<AdminUser | null>(null);
+  const [sessions, setSessions] = useState<UserSession[]>([]);
+  const [userSearch, setUserSearch] = useState("");
+  const [userStatus, setUserStatus] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const user = useSessionUser();
   const departments = useResource<Department[]>("/admin/departments", active === "departments");
   const companies = useResource<Company[]>("/admin/companies", active === "companies");
-  const users = useResource<AdminUser[]>("/admin/users", active === "users");
-  const roles = useResource<Role[]>("/admin/roles", active === "roles" || !!editingRole || !!assigningUser);
+  const usersPath = `/admin/users?page=1&pageSize=50${userSearch ? `&q=${encodeURIComponent(userSearch)}` : ""}${userStatus ? `&status=${encodeURIComponent(userStatus)}` : ""}`;
+  const users = useResource<AdminUserPage>(usersPath, active === "users");
+  const roles = useResource<Role[]>("/admin/roles", active === "roles" || !!editingRole || !!assigningUser || creating && active === "users");
+  const departmentsForUsers = useResource<Department[]>("/admin/departments", active === "users" || !!editingUser);
   const permissions = useResource<Permission[]>("/admin/permissions", active === "roles" || !!editingRole);
   const agents = useResource<Agent[]>("/admin/agents", active === "agents" || !!editingAgent);
   const canCompany = user?.permissions.includes("company:manage") ?? false;
   const canDepartments = user?.permissions.includes("departments:write") ?? false;
   const canAgents = user?.permissions.includes("agents:manage") ?? false;
+  const canManageUsers = user?.permissions.includes("users:manage") ?? false;
   const visibleTabs = useMemo(() => settingsTabs.filter((tab) =>
     tab.id === "departments" ? user?.permissions.includes("departments:read") || canDepartments
       : tab.id === "agents" ? canAgents
-        : canCompany,
-  ), [canCompany, canAgents, canDepartments, user]);
+        : tab.id === "users" ? canManageUsers
+          : canCompany,
+  ), [canCompany, canAgents, canDepartments, canManageUsers, user]);
   useEffect(() => {
     if (user && !visibleTabs.some((tab) => tab.id === active)) setActive(visibleTabs[0]?.id ?? "departments");
   }, [active, user, visibleTabs]);
   const resource = active === "departments" ? departments : active === "companies" ? companies : active === "users" ? users : active === "roles" ? roles : agents;
-  const canCreate = active === "departments" ? canDepartments : active === "companies" ? canCompany : active === "users" || active === "roles" ? false : canAgents;
-  const createLabel = active === "departments" ? "New department" : active === "companies" ? "New company" : active === "agents" ? "New agent" : "";
+  const canCreate = active === "departments" ? canDepartments : active === "companies" ? canCompany : active === "users" ? canManageUsers : active === "roles" ? false : canAgents;
+  const createLabel = active === "departments" ? "New department" : active === "companies" ? "New company" : active === "users" ? "Invite user" : active === "agents" ? "New agent" : "";
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,6 +76,13 @@ export function SettingsClient() {
       } else if (active === "companies") {
         await apiPost("/admin/companies", { name: String(form.get("name")).trim(), currency: String(form.get("currency")).toUpperCase() });
         companies.reload();
+      } else if (active === "users") {
+        await apiPost("/admin/users/invitations", {
+          email: String(form.get("email")).trim(),
+          roleId: String(form.get("roleId")),
+          departmentId: String(form.get("departmentId") || "") || null,
+        });
+        users.reload();
       } else {
         await apiPost("/admin/agents", { name: String(form.get("name")).trim(), description: String(form.get("description") || ""), systemPrompt: String(form.get("systemPrompt")) });
         agents.reload();
@@ -80,6 +101,67 @@ export function SettingsClient() {
       users.reload();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not update user status");
+    }
+  }
+
+  async function saveUser(event: React.FormEvent<HTMLFormElement>) {
+      event.preventDefault();
+      if (!editingUser) return;
+      const form = new FormData(event.currentTarget);
+      setSaving(true);
+      setError("");
+      try {
+        await apiPatch(`/admin/users/${encodeURIComponent(editingUser.id)}`, {
+          name: String(form.get("name")).trim(),
+          email: String(form.get("email")).trim(),
+          departmentId: String(form.get("departmentId") || "") || null,
+        });
+        users.reload();
+        setEditingUser(null);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not update user");
+      } finally {
+        setSaving(false);
+      }
+    }
+
+  async function showUserActivity(row: AdminUser) {
+      setActivityUser(row);
+      setActivity(null);
+      setError("");
+      try {
+        setActivity(await apiGet<UserActivity>(`/admin/users/${encodeURIComponent(row.id)}/activity?take=30`));
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not load user activity");
+      }
+    }
+
+  async function showUserSessions(row: AdminUser) {
+      setSessionsUser(row);
+      setError("");
+      try {
+        setSessions(await apiGet<UserSession[]>(`/admin/users/${encodeURIComponent(row.id)}/sessions`));
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not load user sessions");
+      }
+    }
+
+  async function revokeSession(row: UserSession) {
+      if (!sessionsUser) return;
+      try {
+        await apiDelete(`/admin/users/${encodeURIComponent(sessionsUser.id)}/sessions/${encodeURIComponent(row.id)}`);
+        setSessions((current) => current.map((session) => session.id === row.id ? { ...session, revokedAt: new Date().toISOString() } : session));
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not revoke session");
+      }
+    }
+
+  async function sendPasswordReset(row: AdminUser) {
+      try {
+        await apiPost(`/admin/users/${encodeURIComponent(row.id)}/password-reset`, {});
+        setError("");
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not send password reset link");
     }
   }
 
@@ -167,7 +249,15 @@ export function SettingsClient() {
     { label: "Department", render: (row) => row.department?.name ?? "—" },
     { label: "Roles", render: (row) => row.roles.map((item) => item.role.name).join(", ") || "—" },
     { label: "Status", render: (row) => <StatusPill status={row.status} /> },
-    { label: "Manage", render: (row) => canCompany && row.id !== user?.id ? <div className="flex flex-col gap-1"><select aria-label={`Change status for ${row.name}`} value={row.status} onChange={(event) => void changeUserStatus(row, event.target.value)} className="h-8 rounded border border-[var(--line)] px-2 text-[10px]">{["ACTIVE", "INACTIVE", "SUSPENDED"].map((item) => <option key={item}>{item}</option>)}</select><Button variant="secondary" onClick={() => setAssigningUser(row)}>Assign role</Button></div> : "—" },
+    { label: "Active sessions", render: (row) => row._count?.sessions ?? 0 },
+    { label: "Manage", render: (row) => canManageUsers ? <div className="flex flex-wrap gap-1">
+      <Button variant="secondary" onClick={() => setEditingUser(row)}>Edit</Button>
+      {row.id !== user?.id && <select aria-label={`Change status for ${row.name}`} value={row.status} onChange={(event) => void changeUserStatus(row, event.target.value)} className="h-8 rounded border border-[var(--line)] px-2 text-[10px]">{["ACTIVE", "INACTIVE", "SUSPENDED"].map((item) => <option key={item}>{item}</option>)}</select>}
+      <Button variant="secondary" onClick={() => setAssigningUser(row)}>Assign role</Button>
+      <Button variant="secondary" onClick={() => void sendPasswordReset(row)}>Reset password</Button>
+      <Button variant="secondary" onClick={() => void showUserActivity(row)}>Activity</Button>
+      <Button variant="secondary" onClick={() => void showUserSessions(row)}>Sessions</Button>
+    </div> : "—" },
   ];
   const roleColumns: Column<Role>[] = [
     { label: "Role", render: (row) => <span className="font-medium text-slate-800">{row.name}</span> },
@@ -187,13 +277,24 @@ export function SettingsClient() {
     <section className="rounded-lg border border-[var(--line)] bg-white p-4">
       {active === "departments" && <RecordsTable rows={departments.data ?? []} columns={departmentColumns} loading={departments.loading} error={departments.error} onRetry={departments.reload} emptyText="No departments are configured." />}
       {active === "companies" && <RecordsTable rows={companies.data ?? []} columns={companyColumns} loading={companies.loading} error={companies.error} onRetry={companies.reload} emptyText="No companies are available." />}
-      {active === "users" && <RecordsTable rows={users.data ?? []} columns={userColumns} loading={users.loading} error={users.error} onRetry={users.reload} emptyText="No users are available." />}
+      {active === "users" && <div>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <input aria-label="Search users" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Search name or email" className="h-9 min-w-56 rounded border border-[var(--line)] px-3 text-xs" />
+          <select aria-label="Filter users by status" value={userStatus} onChange={(event) => setUserStatus(event.target.value)} className="h-9 rounded border border-[var(--line)] px-3 text-xs"><option value="">All statuses</option>{["ACTIVE", "INACTIVE", "SUSPENDED"].map((status) => <option key={status}>{status}</option>)}</select>
+          <span className="text-xs text-slate-500">{users.data?.total ?? 0} users</span>
+        </div>
+        <RecordsTable rows={users.data?.items ?? []} columns={userColumns} loading={users.loading} error={users.error} onRetry={users.reload} emptyText="No users are available." />
+      </div>}
       {active === "roles" && <RecordsTable rows={roles.data ?? []} columns={roleColumns} loading={roles.loading} error={roles.error} onRetry={roles.reload} emptyText="No roles are available." />}
       {active === "agents" && <RecordsTable rows={agents.data ?? []} columns={agentColumns} loading={agents.loading} error={agents.error} onRetry={agents.reload} emptyText="No agents are configured." />}
     </section>
     {creating && <Modal title={createLabel} onClose={() => setCreating(false)}>
       <Form onSubmit={(event) => void create(event)} className="grid gap-4 sm:grid-cols-2">
-        <Field label={active === "departments" ? "Department name" : active === "companies" ? "Company name" : "Agent name"} name="name" required minLength={2} className={active === "agents" ? "sm:col-span-2" : ""} />
+        {active === "users" ? <>
+          <Field label="Company email" name="email" type="email" required />
+          <SelectField label="Role" name="roleId" required defaultValue=""><option value="" disabled>Select role</option>{(roles.data ?? []).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</SelectField>
+          <SelectField label="Department (optional)" name="departmentId" defaultValue=""><option value="">No department</option>{(departmentsForUsers.data ?? []).map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</SelectField>
+        </> : <Field label={active === "departments" ? "Department name" : active === "companies" ? "Company name" : "Agent name"} name="name" required minLength={2} className={active === "agents" ? "sm:col-span-2" : ""} />}
         {active === "departments" && <Field label="Company ID (optional)" name="companyId" />}
         {active === "companies" && <Field label="Default currency" name="currency" defaultValue="USD" minLength={3} maxLength={3} required />}
         {active === "agents" && <>
@@ -208,7 +309,10 @@ export function SettingsClient() {
     {editingAgent && <AgentModal agent={editingAgent} onClose={() => setEditingAgent(null)} onUpdated={() => { agents.reload(); setEditingAgent(null); }} />}
     {editingDepartment && <Modal title={`Edit department · ${editingDepartment.name}`} onClose={() => setEditingDepartment(null)}><Form onSubmit={(event) => void saveDepartment(editingDepartment.id, event)} className="space-y-4"><Field label="Department name" name="name" required minLength={2} defaultValue={editingDepartment.name} /><Field label="Company ID" name="companyId" defaultValue={editingDepartment.companyId ?? ""} />{error && <Notice>{error}</Notice>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setEditingDepartment(null)}>Cancel</Button><Button disabled={saving}>{saving ? "Saving…" : "Save department"}</Button></div></Form></Modal>}
     {editingCompany && <Modal title={`Edit company · ${editingCompany.name}`} onClose={() => setEditingCompany(null)}><Form onSubmit={(event) => void saveCompany(editingCompany.id, event)} className="space-y-4"><Field label="Company name" name="name" required minLength={2} defaultValue={editingCompany.name} /><Field label="Default currency" name="currency" required minLength={3} maxLength={3} defaultValue={editingCompany.currency} />{error && <Notice>{error}</Notice>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setEditingCompany(null)}>Cancel</Button><Button disabled={saving}>{saving ? "Saving…" : "Save company"}</Button></div></Form></Modal>}
+    {editingUser && <Modal title={`Edit user · ${editingUser.name}`} onClose={() => setEditingUser(null)}><Form onSubmit={(event) => void saveUser(event)} className="space-y-4"><Field label="Full name" name="name" required minLength={2} defaultValue={editingUser.name} /><Field label="Company email" name="email" type="email" required defaultValue={editingUser.email} /><SelectField label="Department" name="departmentId" defaultValue={editingUser.department?.id ?? ""}><option value="">No department</option>{(departmentsForUsers.data ?? []).map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</SelectField>{error && <Notice>{error}</Notice>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setEditingUser(null)}>Cancel</Button><Button disabled={saving}>{saving ? "Saving…" : "Save user"}</Button></div></Form></Modal>}
     {assigningUser && <Modal title={`Assign role · ${assigningUser.name}`} onClose={() => setAssigningUser(null)}><Form onSubmit={(event) => void assignRole(assigningUser.id, event)} className="space-y-4"><SelectField label="Role" name="roleId" required defaultValue=""><option value="" disabled>Select role</option>{(roles.data ?? []).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</SelectField><Field label="Approved permission-change request ID" name="approvalId" required /><Notice tone="info">Role assignment requires a distinct approved permission-change request linked to this user. The request title must include the role name.</Notice>{error && <Notice>{error}</Notice>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setAssigningUser(null)}>Cancel</Button><Button disabled={saving}>{saving ? "Assigning…" : "Assign role"}</Button></div></Form></Modal>}
+    {activityUser && <Modal title={`Activity · ${activityUser.name}`} onClose={() => { setActivityUser(null); setActivity(null); }}><div className="max-h-[65vh] space-y-5 overflow-y-auto text-xs"><h3 className="font-semibold text-slate-800">Login history</h3>{activity?.loginHistory.map((event) => <p key={event.id} className="border-b border-[var(--line)] pb-2">{event.success ? "Successful login" : "Failed login"} · {new Date(event.createdAt).toLocaleString()} · {event.ipAddress ?? "Unknown IP"}</p>)}{activity && activity.loginHistory.length === 0 && <p className="text-slate-500">No login history recorded.</p>}<h3 className="font-semibold text-slate-800">Audit activity</h3>{activity?.audit.map((event) => <p key={event.id} className="border-b border-[var(--line)] pb-2">{event.action} · {new Date(event.createdAt).toLocaleString()}</p>)}{error && <Notice>{error}</Notice>}</div></Modal>}
+    {sessionsUser && <Modal title={`Sessions · ${sessionsUser.name}`} onClose={() => setSessionsUser(null)}><div className="max-h-[65vh] space-y-3 overflow-y-auto">{sessions.map((session) => <div key={session.id} className="rounded border border-[var(--line)] p-3 text-xs"><p className="font-medium">{session.userAgent || "Unknown device"}</p><p className="mt-1 text-slate-500">{session.ipAddress ?? "Unknown IP"} · Last used {new Date(session.lastUsedAt).toLocaleString()}</p><p className="mt-1 text-slate-500">{session.revokedAt ? "Revoked" : `Expires ${new Date(session.expiresAt).toLocaleString()}`}</p>{!session.revokedAt && <Button variant="secondary" onClick={() => void revokeSession(session)}>Revoke session</Button>}</div>)}{sessions.length === 0 && <p className="text-xs text-slate-500">No sessions found.</p>}{error && <Notice>{error}</Notice>}</div></Modal>}
   </ModulePage>;
 }
 

@@ -146,7 +146,14 @@ async function send<T>(path: string, init: RequestInit, allowRefresh: boolean): 
     credentials: "include",
     cache: "no-store",
   });
-  const isAuthExchange = ["/auth/login", "/auth/refresh", "/auth/logout"].includes(path);
+  const isAuthExchange = [
+    "/auth/login",
+    "/auth/refresh",
+    "/auth/logout",
+    "/auth/forgot-password",
+    "/auth/reset-password",
+    "/auth/invitations/accept",
+  ].includes(path);
   if (response.status === 401 && allowRefresh && !isAuthExchange) {
     if (await refreshSession()) return send<T>(path, init, false);
     if (typeof window !== "undefined") window.dispatchEvent(new Event("synapse:unauthorized"));
@@ -191,8 +198,8 @@ export function apiDelete<T>(path: string) {
   return send<T>(path, { method: "DELETE" }, true);
 }
 
-export async function login(email: string, password: string) {
-  const result = await apiPost<{ token: string; user: SessionUser }>("/auth/login", { email, password });
+export async function login(email: string, password: string, rememberMe = false) {
+  const result = await apiPost<{ token: string; user: SessionUser }>("/auth/login", { email, password, rememberMe });
   return saveSession(result.token, result.user);
 }
 

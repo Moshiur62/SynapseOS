@@ -9,5 +9,8 @@ const schema = z.object({
   FRONTEND_URL: z.string().default("http://localhost:3000"),
   AI_ENGINE_URL: z.string().url().default("http://localhost:8000"),
   AI_ENGINE_INTERNAL_SECRET: z.string().min(32).optional(),
+  SMTP_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional()),
+  SMTP_FROM: z.string().min(3).default("SynapseOS <no-reply@synapseos.local>"),
+  PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
 });
 export const env = schema.parse(process.env);

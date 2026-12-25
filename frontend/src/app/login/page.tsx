@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { login } from "@/lib/api";
@@ -10,6 +11,7 @@ import { useSession } from "@/components/session-provider";
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const router = useRouter();
@@ -24,7 +26,7 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      await login(email.trim(), password);
+      await login(email.trim(), password, rememberMe);
       router.replace("/dashboard");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to sign in");
@@ -67,6 +69,13 @@ export default function LoginPage() {
               <span className="mb-2 block text-xs font-medium text-slate-700">Password</span>
               <input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className="h-11 w-full rounded-md border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-50" />
             </label>
+            <div className="flex items-center justify-between text-xs">
+              <label className="flex items-center gap-2 text-slate-600">
+                <input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} className="accent-[#315efb]" />
+                Remember me
+              </label>
+              <Link href="/forgot-password" className="font-medium text-blue-600 hover:text-blue-700">Forgot password?</Link>
+            </div>
             {error && <p role="alert" className="rounded-md bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
             <button disabled={busy} className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#315efb] text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60">
               {busy ? "Signing in…" : "Sign in"}<ArrowRight size={16} />

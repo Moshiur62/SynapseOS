@@ -8,8 +8,12 @@ import {
   companySchema,
   companyUpdateSchema,
   departmentSchema,
+  inviteUserSchema,
   rolePermissionsSchema,
+  updateUserSchema,
   userRoleSchema,
+  userListSchema,
+  userActivitySchema,
   userStatusSchema,
 } from "./admin.validation";
 
@@ -52,7 +56,54 @@ export async function updateCompany(req: Request, res: Response, next: NextFunct
 }
 
 export async function users(req: Request, res: Response, next: NextFunction) {
-  try { res.json(await service.listUsers(req.user!)); } catch (error) { next(error); }
+  try {
+    const query = userListSchema.parse(req.query);
+    res.json(await service.listUsers(query, req.user!));
+  } catch (error) { next(error); }
+}
+
+export async function inviteUser(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.status(202).json(await service.inviteUser(inviteUserSchema.parse(req.body), req.user!));
+  } catch (error) { next(error); }
+}
+
+export async function updateUser(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await service.updateUser(
+      getPathParam(req, "id"),
+      updateUserSchema.parse(req.body),
+      req.user!,
+    ));
+  } catch (error) { next(error); }
+}
+
+export async function userActivity(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { take } = userActivitySchema.parse(req.query);
+    res.json(await service.getUserActivity(getPathParam(req, "id"), take, req.user!));
+  } catch (error) { next(error); }
+}
+
+export async function userSessions(req: Request, res: Response, next: NextFunction) {
+  try { res.json(await service.listUserSessions(getPathParam(req, "id"), req.user!)); }
+  catch (error) { next(error); }
+}
+
+export async function revokeUserSession(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await service.revokeUserSession(
+      getPathParam(req, "id"),
+      getPathParam(req, "sessionId"),
+      req.user!,
+    ));
+  } catch (error) { next(error); }
+}
+
+export async function resetUserPassword(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.status(202).json(await service.sendUserPasswordReset(getPathParam(req, "id"), req.user!));
+  } catch (error) { next(error); }
 }
 
 export async function updateUserStatus(req: Request, res: Response, next: NextFunction) {

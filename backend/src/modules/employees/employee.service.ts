@@ -2,10 +2,11 @@ import type {Prisma} from "@prisma/client";import bcrypt from "bcryptjs";import 
 type Actor={id:string;roles:string[]};
 export const listEmployees=()=>prisma.employee.findMany({include:{user:{select:{id:true,name:true,email:true,status:true}},department:true,skills:{include:{skill:true}}},orderBy:{joinedAt:"desc"}});
 export async function createEmployee(input:CreateEmployeeInput,actor:Actor){
-  const allowedRoles=["CEO","ADMIN","HR_MANAGER","PROJECT_MANAGER","TEAM_LEAD","DEVELOPER","QA_ENGINEER","FINANCE_MANAGER"];
+  const allowedRoles=["SUPER_ADMIN","CEO","ADMIN","HR_MANAGER","PROJECT_MANAGER","TEAM_LEADER","TEAM_LEAD","DEVELOPER","QA_ENGINEER","FINANCE_MANAGER","EMPLOYEE"];
   if(!allowedRoles.includes(input.role))throw new HttpError(400,"Unknown role");
-  if(input.role==="CEO"&&!actor.roles.includes("CEO"))throw new HttpError(403,"Only the CEO can grant the CEO role");
-  if(["ADMIN","FINANCE_MANAGER","HR_MANAGER"].includes(input.role)&&!actor.roles.some(role=>["CEO","ADMIN"].includes(role)))throw new HttpError(403,"Only a CEO or administrator can grant this role");
+  if(input.role==="SUPER_ADMIN"&&!actor.roles.includes("SUPER_ADMIN"))throw new HttpError(403,"Only a Super Admin can grant the Super Admin role");
+  if(input.role==="CEO"&&!actor.roles.includes("SUPER_ADMIN"))throw new HttpError(403,"Only a Super Admin can grant the CEO role");
+  if(!actor.roles.some(role=>["SUPER_ADMIN","CEO","ADMIN"].includes(role))&&input.role!=="EMPLOYEE")throw new HttpError(403,"Only an administrator can assign privileged roles");
   const role=await prisma.role.findUnique({where:{name:input.role}});if(!role)throw new HttpError(400,"Unknown role");
   return prisma.$transaction(async tx=>{
     const user=await tx.user.create({data:{name:input.name,email:input.email.toLowerCase(),passwordHash:await bcrypt.hash(input.password,12),department:input.departmentId?{connect:{id:input.departmentId}}:undefined,roles:{create:{roleId:role.id}}}});

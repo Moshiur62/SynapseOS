@@ -73,6 +73,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [ready, router, user]);
 
   useEffect(() => {
+    if (!ready || !user) return;
+    const required = Object.entries(destinationPermissions).find(([href]) => path === href || path.startsWith(`${href}/`));
+    if (required && !required[1].some((permission) => user.permissions.includes(permission))) {
+      router.replace("/dashboard");
+    }
+  }, [path, ready, router, user]);
+
+  useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();

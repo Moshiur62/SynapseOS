@@ -30,6 +30,9 @@ services:
       AI_ENGINE_INTERNAL_SECRET: ${AI_ENGINE_INTERNAL_SECRET:?Set AI_ENGINE_INTERNAL_SECRET in the root .env file}
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:?Set SEED_ADMIN_EMAIL in the root .env file}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD in the root .env file}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-SynapseOS <no-reply@synapseos.local>}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3000}
     depends_on:
       postgres:
         condition: service_healthy

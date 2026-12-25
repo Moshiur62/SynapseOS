@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import { env } from "../config/env";
 import { prisma } from "../config/database";
 
-export type AuthUser = { id: string; email: string; roles: string[]; permissions: string[] };
+export type AuthUser = { id: string; email: string; sessionId: string; roles: string[]; permissions: string[] };
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 export async function authenticate(req: Request, res: Response, next: NextFunction) {
   const header = req.headers.authorization;
@@ -13,33 +13,45 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     payload = jwt.verify(header.slice(7), env.JWT_SECRET, { algorithms: ["HS256"] });
   } catch { return res.status(401).json({ message: "Invalid or expired token" }); }
 
-  if (typeof payload !== "object" || typeof payload.id !== "string") {
+  if (typeof payload !== "object" || typeof payload.id !== "string" || typeof payload.sid !== "string") {
     return res.status(401).json({ message: "Invalid or expired token" });
   }
-  const user = await prisma.user.findUnique({
-    where: { id: payload.id },
+  const session = await prisma.session.findFirst({
+    where: {
+      id: payload.sid,
+      userId: payload.id,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+    },
     select: {
       id: true,
-      email: true,
-      status: true,
-      roles: {
+      user: {
         select: {
-          role: {
+          id: true,
+          email: true,
+          status: true,
+          roles: {
             select: {
-              name: true,
-              permissions: { select: { permission: { select: { key: true } } } },
+              role: {
+                select: {
+                  name: true,
+                  permissions: { select: { permission: { select: { key: true } } } },
+                },
+              },
             },
           },
         },
       },
     },
   });
+  const user = session?.user;
   if (!user || user.status !== "ACTIVE") {
     return res.status(401).json({ message: "Invalid or expired token" });
   }
   req.user = {
     id: user.id,
     email: user.email,
+    sessionId: session.id,
     roles: user.roles.map(({ role }) => role.name),
     permissions: user.roles.flatMap(({ role }) => role.permissions.map(({ permission }) => permission.key)),
   };
