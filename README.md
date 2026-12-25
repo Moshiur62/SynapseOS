@@ -55,7 +55,7 @@ docker compose up -d --build
 docker compose exec backend npm run db:seed
 ```
 
-Open the public company website at `http://localhost:3000`; the workspace is at `http://localhost:3000/login`. The backend is at `http://localhost:5000` and the AI Engine health endpoint is at `http://localhost:8000/health`.
+Open the public company website at `http://localhost:3000` or `http://localhost:5500`; the workspace is at either URL followed by `/login`. The backend is at `http://localhost:5000` and the AI Engine health endpoint is at `http://localhost:8000/health`.
 
 The seed administrator email and password are the `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` values in the local `.env` file. Keep that file private. If you change those values after seeding, run the seed command again to update the admin password. Change the seed password before using real company data.
 
