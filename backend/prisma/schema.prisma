@@ -2,16 +2,70 @@ generator client {
   provider = "prisma-client-js"
 }
 
-model RefreshToken {
+model Session {
   id        String    @id @default(cuid())
   userId    String
   tokenHash String    @unique
   expiresAt DateTime
   revokedAt DateTime?
   createdAt DateTime  @default(now())
+  lastUsedAt DateTime @default(now())
+  rememberMe Boolean  @default(false)
+  userAgent String?   @db.VarChar(512)
+  ipAddress String?   @db.VarChar(64)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
+  @@index([userId, revokedAt])
+  @@map("RefreshToken")
+}
+
+model LoginEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  email     String
+  success   Boolean
+  ipAddress String?  @db.VarChar(64)
+  userAgent String?  @db.VarChar(512)
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([email, createdAt])
+  @@index([success, createdAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Invitation {
+  id             String       @id @default(cuid())
+  email          String
+  tokenHash      String       @unique
+  invitedById    String
+  roleId         String
+  departmentId   String?
+  acceptedUserId String?      @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime     @default(now())
+  invitedBy      User         @relation("InvitationSender", fields: [invitedById], references: [id], onDelete: Restrict)
+  role           Role         @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  acceptedUser   User?        @relation("InvitationAcceptedUser", fields: [acceptedUserId], references: [id], onDelete: SetNull)
+
+  @@index([email, expiresAt])
+  @@index([invitedById, createdAt])
 }
 
 datasource db {
@@ -207,7 +261,11 @@ model User {
   department              Department?              @relation(fields: [departmentId], references: [id])
   roles                   UserRole[]
   employee                Employee?
-  refreshTokens           RefreshToken[]
+  sessions                Session[]
+  loginEvents             LoginEvent[]
+  passwordResetTokens     PasswordResetToken[]
+  sentInvitations         Invitation[]          @relation("InvitationSender")
+  acceptedInvitations     Invitation[]          @relation("InvitationAcceptedUser")
   projectMemberships      ProjectMember[]
   assignedTasks           Task[]                   @relation("TaskAssignee")
   createdTasks            Task[]                   @relation("TaskCreator")
@@ -240,6 +298,7 @@ model Role {
   description String?
   users       UserRole[]
   permissions RolePermission[]
+  invitations Invitation[]
 }
 
 model Permission {
@@ -275,6 +334,7 @@ model Department {
   companyId    String?
   company      Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
   recruitments Recruitment[]
+  invitations  Invitation[]
   createdAt    DateTime      @default(now())
 
   @@index([companyId])
