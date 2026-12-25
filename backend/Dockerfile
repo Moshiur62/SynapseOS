@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-RUN npm run db:generate && npm run build
+RUN DATABASE_URL="postgresql://build:build@127.0.0.1:5432/synapseos" npm run db:generate && npm run build
 
 FROM node:22-alpine AS runtime
 WORKDIR /app

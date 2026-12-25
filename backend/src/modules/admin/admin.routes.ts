@@ -4,7 +4,7 @@ import * as controller from "./admin.controller";
 
 const router = Router();
 router.use(authenticate);
-router.get("/departments", allowPermissions("departments:read"), controller.departments);
+router.get("/departments", allowPermissions("departments:read", "users:manage"), controller.departments);
 router.post("/departments", allowPermissions("departments:write"), controller.createDepartment);
 router.put("/departments/:id", allowPermissions("departments:write"), controller.updateDepartment);
 router.get("/companies", allowPermissions("company:manage"), controller.companies);
@@ -19,7 +19,8 @@ router.get("/users/:id/sessions", allowPermissions("users:manage"), controller.u
 router.delete("/users/:id/sessions/:sessionId", allowPermissions("users:manage"), controller.revokeUserSession);
 router.post("/users/:id/password-reset", allowPermissions("users:manage"), controller.resetUserPassword);
 router.post("/users/:userId/roles/:roleId", allowPermissions("users:manage"), controller.assignUserRole);
-router.get("/roles", allowPermissions("company:manage"), controller.roles);
+router.post("/users/:userId/roles/:roleId/revoke", allowPermissions("users:manage"), controller.removeUserRole);
+router.get("/roles", allowPermissions("company:manage", "users:manage"), controller.roles);
 router.get("/permissions", allowPermissions("company:manage"), controller.permissions);
 router.put("/roles/:id/permissions", allowPermissions("company:manage"), controller.replaceRolePermissions);
 router.get("/audit", allowPermissions("audit:read"), controller.audit);

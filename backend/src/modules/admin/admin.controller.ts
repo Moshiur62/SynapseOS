@@ -145,6 +145,17 @@ export async function assignUserRole(req: Request, res: Response, next: NextFunc
   } catch (error) { next(error); }
 }
 
+export async function removeUserRole(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await service.removeUserRole(
+      getPathParam(req, "userId"),
+      getPathParam(req, "roleId"),
+      userRoleSchema.parse(req.body).approvalId,
+      req.user!,
+    ));
+  } catch (error) { next(error); }
+}
+
 export async function audit(req: Request, res: Response, next: NextFunction) {
   try {
     const rawTake = req.query.take;

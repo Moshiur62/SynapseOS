@@ -7,7 +7,7 @@ import { requestPasswordReset } from "../auth/auth.service";
 import { sendSecurityEmail } from "../../shared/email";
 import { HttpError } from "../../shared/http-error";
 
-type Actor = { id: string; email?: string; sessionId?: string; roles: string[] };
+type Actor = { id: string; email?: string; sessionId?: string; roles: string[]; permissions: string[] };
 type UserListFilters = {
   q?: string;
   status?: UserStatus;
@@ -32,8 +32,16 @@ function assertAdministrator(actor: Actor) {
   if (!isAdministrator(actor)) throw new HttpError(403, "Administrator permission is required");
 }
 
+function assertUserManager(actor: Actor) {
+  if (!actor.permissions.includes("users:manage")) throw new HttpError(403, "User management permission is required");
+}
+
+async function lockSuperAdminMembership(tx: Prisma.TransactionClient) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(831642917)`;
+}
+
 export async function listDepartments(actor: Actor) {
-  if (!actor.roles.some((role) => ["SUPER_ADMIN", "CEO", "ADMIN", "HR_MANAGER"].includes(role))) {
+  if (!actor.permissions.includes("departments:read") && !actor.permissions.includes("users:manage")) {
     throw new HttpError(403, "Department access is not allowed");
   }
   return prisma.department.findMany({
@@ -43,7 +51,7 @@ export async function listDepartments(actor: Actor) {
 }
 
 export async function createDepartment(input: { name: string; companyId?: string | null }, actor: Actor) {
-  if (!actor.roles.some((role) => ["SUPER_ADMIN", "CEO", "ADMIN", "HR_MANAGER"].includes(role))) {
+  if (!actor.permissions.includes("departments:write")) {
     throw new HttpError(403, "Department management permission is required");
   }
   return prisma.$transaction(async (tx) => {
@@ -60,7 +68,7 @@ export async function updateDepartment(
   input: { name: string; companyId?: string | null },
   actor: Actor,
 ) {
-  if (!actor.roles.some((role) => ["SUPER_ADMIN", "CEO", "ADMIN", "HR_MANAGER"].includes(role))) {
+  if (!actor.permissions.includes("departments:write")) {
     throw new HttpError(403, "Department management permission is required");
   }
   return prisma.$transaction(async (tx) => {
@@ -100,7 +108,7 @@ export async function updateCompany(id: string, input: { name?: string; currency
 }
 
 export async function listUsers(filters: UserListFilters, actor: Actor) {
-  assertAdministrator(actor);
+  assertUserManager(actor);
   const where: Prisma.UserWhereInput = {
     ...(filters.q ? {
       OR: [
@@ -138,13 +146,13 @@ export async function inviteUser(
   input: { email: string; roleId: string; departmentId?: string | null },
   actor: Actor,
 ) {
-  assertAdministrator(actor);
+  assertUserManager(actor);
   if (!env.SMTP_URL) {
     throw new HttpError(503, "Email delivery is not configured. Set SMTP_URL before inviting users.");
   }
   const email = input.email.trim().toLowerCase();
   const [existingUser, role] = await Promise.all([
-    prisma.user.findUnique({ where: { email }, select: { id: true } }),
+    prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { id: true } }),
     prisma.role.findUnique({ where: { id: input.roleId }, select: { id: true, name: true } }),
   ]);
   if (existingUser) throw new HttpError(409, "A user with this email already exists");
@@ -241,13 +249,24 @@ export async function updateUser(
   input: { name?: string; email?: string; departmentId?: string | null },
   actor: Actor,
 ) {
-  assertAdministrator(actor);
+  assertUserManager(actor);
+  if (input.departmentId && !(await prisma.department.findUnique({ where: { id: input.departmentId }, select: { id: true } }))) {
+    throw new HttpError(400, "Selected department does not exist");
+  }
   const data = {
     ...(input.name === undefined ? {} : { name: input.name }),
     ...(input.email === undefined ? {} : { email: input.email.toLowerCase() }),
     ...(input.departmentId === undefined ? {} : { departmentId: input.departmentId }),
   };
   return prisma.$transaction(async (tx) => {
+    if (input.email) {
+      const duplicate = await tx.user.findFirst({
+        where: { id: { not: id }, email: { equals: input.email.toLowerCase(), mode: "insensitive" } },
+        select: { id: true },
+      });
+      if (duplicate) throw new HttpError(409, "A user with this email already exists");
+    }
+    if (!(await tx.user.findUnique({ where: { id }, select: { id: true } }))) throw new HttpError(404, "User not found");
     const user = await tx.user.update({
       where: { id },
       data,
@@ -274,7 +293,7 @@ export async function updateUser(
 }
 
 export async function getUserActivity(userId: string, take: number, actor: Actor) {
-  assertAdministrator(actor);
+  assertUserManager(actor);
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
   if (!user) throw new HttpError(404, "User not found");
   const [audit, loginHistory] = await prisma.$transaction([
@@ -294,7 +313,7 @@ export async function getUserActivity(userId: string, take: number, actor: Actor
 }
 
 export async function listUserSessions(userId: string, actor: Actor) {
-  assertAdministrator(actor);
+  assertUserManager(actor);
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
   if (!user) throw new HttpError(404, "User not found");
   return prisma.session.findMany({
@@ -315,7 +334,7 @@ export async function listUserSessions(userId: string, actor: Actor) {
 }
 
 export async function revokeUserSession(userId: string, sessionId: string, actor: Actor) {
-  assertAdministrator(actor);
+  assertUserManager(actor);
   return prisma.$transaction(async (tx) => {
     const session = await tx.session.updateMany({
       where: { id: sessionId, userId, revokedAt: null },
@@ -330,7 +349,7 @@ export async function revokeUserSession(userId: string, sessionId: string, actor
 }
 
 export async function sendUserPasswordReset(userId: string, actor: Actor) {
-  assertAdministrator(actor);
+  assertUserManager(actor);
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, status: true } });
   if (!user) throw new HttpError(404, "User not found");
   if (user.status !== "ACTIVE") throw new HttpError(409, "Activate the account before sending a reset link");
@@ -339,15 +358,17 @@ export async function sendUserPasswordReset(userId: string, actor: Actor) {
 }
 
 export async function updateUserStatus(id: string, status: UserStatus, actor: Actor) {
-  assertAdministrator(actor);
+  assertUserManager(actor);
   if (id === actor.id && status !== "ACTIVE") throw new HttpError(400, "You cannot deactivate your own account");
   return prisma.$transaction(async (tx) => {
     if (status !== "ACTIVE") {
       const target = await tx.user.findUnique({
         where: { id },
-        select: { roles: { select: { role: { select: { name: true } } } } },
+        select: { status: true, roles: { select: { role: { select: { name: true } } } } },
       });
-      if (target?.roles.some(({ role }) => role.name === "SUPER_ADMIN")) {
+      if (!target) throw new HttpError(404, "User not found");
+      if (target.status === "ACTIVE" && target.roles.some(({ role }) => role.name === "SUPER_ADMIN")) {
+        await lockSuperAdminMembership(tx);
         const activeSuperAdmins = await tx.user.count({
           where: { status: "ACTIVE", roles: { some: { role: { name: "SUPER_ADMIN" } } } },
         });
@@ -370,7 +391,9 @@ export async function updateUserStatus(id: string, status: UserStatus, actor: Ac
 }
 
 export async function listRoles(actor: Actor) {
-  assertAdministrator(actor);
+  if (!actor.permissions.includes("company:manage") && !actor.permissions.includes("users:manage")) {
+    throw new HttpError(403, "Role access is not allowed");
+  }
   return prisma.role.findMany({
     include: { permissions: { include: { permission: true } }, _count: { select: { users: true } } },
     orderBy: { name: "asc" },
@@ -378,7 +401,7 @@ export async function listRoles(actor: Actor) {
 }
 
 export async function listPermissions(actor: Actor) {
-  assertAdministrator(actor);
+  if (!actor.permissions.includes("company:manage")) throw new HttpError(403, "Permission catalog access is not allowed");
   return prisma.permission.findMany({ orderBy: { key: "asc" } });
 }
 
@@ -409,7 +432,7 @@ export async function replaceRolePermissions(
   input: { permissionIds: string[]; approvalId: string },
   actor: Actor,
 ) {
-  assertAdministrator(actor);
+  if (!actor.permissions.includes("company:manage")) throw new HttpError(403, "Role permission management is not allowed");
   const permissionIds = [...new Set(input.permissionIds)];
   return prisma.$transaction(async (tx) => {
     const role = await tx.role.findUnique({ where: { id: roleId }, select: { id: true } });
@@ -444,15 +467,18 @@ export async function assignUserRole(
   approvalId: string,
   actor: Actor,
 ) {
-  assertAdministrator(actor);
+  assertUserManager(actor);
   if (userId === actor.id) throw new HttpError(403, "You cannot change your own roles");
   return prisma.$transaction(async (tx) => {
     const [user, role] = await Promise.all([
-      tx.user.findUnique({ where: { id: userId }, select: { id: true } }),
+      tx.user.findUnique({ where: { id: userId }, select: { id: true, roles: { select: { roleId: true } } } }),
       tx.role.findUnique({ where: { id: roleId }, select: { id: true, name: true } }),
     ]);
     if (!user || !role) throw new HttpError(404, "User or role not found");
     assertCanGrantRole(actor, role.name);
+    if (user.roles.some(({ roleId: assignedRoleId }) => assignedRoleId === roleId)) {
+      throw new HttpError(409, "This role is already assigned to the user");
+    }
     const approval = await getApprovedPermissionChange(tx, approvalId, "User", userId, actor);
     if (!approval.title.toLowerCase().includes(role.name.toLowerCase())) {
       throw new HttpError(409, "The approved request does not match the requested role assignment");
@@ -469,6 +495,53 @@ export async function assignUserRole(
       },
     });
     return { userId, role };
+  });
+}
+
+export async function removeUserRole(
+  userId: string,
+  roleId: string,
+  approvalId: string,
+  actor: Actor,
+) {
+  assertUserManager(actor);
+  if (userId === actor.id) throw new HttpError(403, "You cannot change your own roles");
+  return prisma.$transaction(async (tx) => {
+    const [user, role] = await Promise.all([
+      tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true, status: true, roles: { select: { roleId: true, role: { select: { name: true } } } } },
+      }),
+      tx.role.findUnique({ where: { id: roleId }, select: { id: true, name: true } }),
+    ]);
+    if (!user || !role) throw new HttpError(404, "User or role not found");
+    if (!user.roles.some((item) => item.roleId === roleId)) throw new HttpError(404, "Role is not assigned to this user");
+    assertCanGrantRole(actor, role.name);
+    if (user.roles.length === 1) throw new HttpError(409, "A user must retain at least one role");
+    if (role.name === "SUPER_ADMIN" && user.status === "ACTIVE") {
+      await lockSuperAdminMembership(tx);
+      const activeSuperAdmins = await tx.user.count({
+        where: { status: "ACTIVE", roles: { some: { role: { name: "SUPER_ADMIN" } } } },
+      });
+      if (activeSuperAdmins <= 1) throw new HttpError(409, "The last active Super Admin role cannot be removed");
+    }
+    const approval = await getApprovedPermissionChange(tx, approvalId, "User", userId, actor);
+    const title = approval.title.toLowerCase();
+    if (!title.includes(role.name.toLowerCase()) || !/remove|revoke/.test(title)) {
+      throw new HttpError(409, "The approved request must identify this role removal");
+    }
+    await tx.userRole.delete({ where: { userId_roleId: { userId, roleId } } });
+    await tx.approvalRequest.update({ where: { id: approval.id }, data: { appliedAt: new Date() } });
+    await tx.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action: "USER_ROLE_REMOVED",
+        entityType: "User",
+        entityId: userId,
+        metadata: { roleId, roleName: role.name, approvalId: approval.id },
+      },
+    });
+    return { userId, role, removed: true };
   });
 }
 

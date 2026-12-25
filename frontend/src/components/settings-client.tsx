@@ -29,6 +29,7 @@ export function SettingsClient() {
   const [editingDepartment, setEditingDepartment] = useState<Department | null>(null);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [assigningUser, setAssigningUser] = useState<AdminUser | null>(null);
+  const [removingRole, setRemovingRole] = useState<{ user: AdminUser; role: { id: string; name: string } } | null>(null);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [activityUser, setActivityUser] = useState<AdminUser | null>(null);
   const [activity, setActivity] = useState<UserActivity | null>(null);
@@ -36,12 +37,14 @@ export function SettingsClient() {
   const [sessions, setSessions] = useState<UserSession[]>([]);
   const [userSearch, setUserSearch] = useState("");
   const [userStatus, setUserStatus] = useState("");
+  const [userDepartment, setUserDepartment] = useState("");
+  const [userRole, setUserRole] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const user = useSessionUser();
   const departments = useResource<Department[]>("/admin/departments", active === "departments");
   const companies = useResource<Company[]>("/admin/companies", active === "companies");
-  const usersPath = `/admin/users?page=1&pageSize=50${userSearch ? `&q=${encodeURIComponent(userSearch)}` : ""}${userStatus ? `&status=${encodeURIComponent(userStatus)}` : ""}`;
+  const usersPath = `/admin/users?page=1&pageSize=50${userSearch ? `&q=${encodeURIComponent(userSearch)}` : ""}${userStatus ? `&status=${encodeURIComponent(userStatus)}` : ""}${userDepartment ? `&departmentId=${encodeURIComponent(userDepartment)}` : ""}${userRole ? `&roleId=${encodeURIComponent(userRole)}` : ""}`;
   const users = useResource<AdminUserPage>(usersPath, active === "users");
   const roles = useResource<Role[]>("/admin/roles", active === "roles" || !!editingRole || !!assigningUser || creating && active === "users");
   const departmentsForUsers = useResource<Department[]>("/admin/departments", active === "users" || !!editingUser);
@@ -231,6 +234,25 @@ export function SettingsClient() {
     }
   }
 
+  async function removeRole(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!removingRole) return;
+    const form = new FormData(event.currentTarget);
+    setSaving(true);
+    setError("");
+    try {
+      await apiPost(`/admin/users/${encodeURIComponent(removingRole.user.id)}/roles/${encodeURIComponent(removingRole.role.id)}/revoke`, {
+        approvalId: String(form.get("approvalId")).trim(),
+      });
+      users.reload();
+      setRemovingRole(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not remove role");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const departmentColumns: Column<Department>[] = [
     { label: "Department", render: (row) => row.name },
     { label: "Company", render: (row) => row.company?.name ?? "—" },
@@ -281,6 +303,8 @@ export function SettingsClient() {
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <input aria-label="Search users" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Search name or email" className="h-9 min-w-56 rounded border border-[var(--line)] px-3 text-xs" />
           <select aria-label="Filter users by status" value={userStatus} onChange={(event) => setUserStatus(event.target.value)} className="h-9 rounded border border-[var(--line)] px-3 text-xs"><option value="">All statuses</option>{["ACTIVE", "INACTIVE", "SUSPENDED"].map((status) => <option key={status}>{status}</option>)}</select>
+          <select aria-label="Filter users by department" value={userDepartment} onChange={(event) => setUserDepartment(event.target.value)} className="h-9 rounded border border-[var(--line)] px-3 text-xs"><option value="">All departments</option>{(departmentsForUsers.data ?? []).map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select>
+          <select aria-label="Filter users by role" value={userRole} onChange={(event) => setUserRole(event.target.value)} className="h-9 rounded border border-[var(--line)] px-3 text-xs"><option value="">All roles</option>{(roles.data ?? []).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select>
           <span className="text-xs text-slate-500">{users.data?.total ?? 0} users</span>
         </div>
         <RecordsTable rows={users.data?.items ?? []} columns={userColumns} loading={users.loading} error={users.error} onRetry={users.reload} emptyText="No users are available." />
@@ -310,7 +334,20 @@ export function SettingsClient() {
     {editingDepartment && <Modal title={`Edit department · ${editingDepartment.name}`} onClose={() => setEditingDepartment(null)}><Form onSubmit={(event) => void saveDepartment(editingDepartment.id, event)} className="space-y-4"><Field label="Department name" name="name" required minLength={2} defaultValue={editingDepartment.name} /><Field label="Company ID" name="companyId" defaultValue={editingDepartment.companyId ?? ""} />{error && <Notice>{error}</Notice>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setEditingDepartment(null)}>Cancel</Button><Button disabled={saving}>{saving ? "Saving…" : "Save department"}</Button></div></Form></Modal>}
     {editingCompany && <Modal title={`Edit company · ${editingCompany.name}`} onClose={() => setEditingCompany(null)}><Form onSubmit={(event) => void saveCompany(editingCompany.id, event)} className="space-y-4"><Field label="Company name" name="name" required minLength={2} defaultValue={editingCompany.name} /><Field label="Default currency" name="currency" required minLength={3} maxLength={3} defaultValue={editingCompany.currency} />{error && <Notice>{error}</Notice>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setEditingCompany(null)}>Cancel</Button><Button disabled={saving}>{saving ? "Saving…" : "Save company"}</Button></div></Form></Modal>}
     {editingUser && <Modal title={`Edit user · ${editingUser.name}`} onClose={() => setEditingUser(null)}><Form onSubmit={(event) => void saveUser(event)} className="space-y-4"><Field label="Full name" name="name" required minLength={2} defaultValue={editingUser.name} /><Field label="Company email" name="email" type="email" required defaultValue={editingUser.email} /><SelectField label="Department" name="departmentId" defaultValue={editingUser.department?.id ?? ""}><option value="">No department</option>{(departmentsForUsers.data ?? []).map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</SelectField>{error && <Notice>{error}</Notice>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setEditingUser(null)}>Cancel</Button><Button disabled={saving}>{saving ? "Saving…" : "Save user"}</Button></div></Form></Modal>}
-    {assigningUser && <Modal title={`Assign role · ${assigningUser.name}`} onClose={() => setAssigningUser(null)}><Form onSubmit={(event) => void assignRole(assigningUser.id, event)} className="space-y-4"><SelectField label="Role" name="roleId" required defaultValue=""><option value="" disabled>Select role</option>{(roles.data ?? []).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</SelectField><Field label="Approved permission-change request ID" name="approvalId" required /><Notice tone="info">Role assignment requires a distinct approved permission-change request linked to this user. The request title must include the role name.</Notice>{error && <Notice>{error}</Notice>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setAssigningUser(null)}>Cancel</Button><Button disabled={saving}>{saving ? "Assigning…" : "Assign role"}</Button></div></Form></Modal>}
+    {assigningUser && <Modal title={`Manage roles · ${assigningUser.name}`} onClose={() => setAssigningUser(null)}>
+      <div className="mb-4 space-y-2">
+        <p className="text-xs font-medium text-slate-700">Current roles</p>
+        {assigningUser.roles.map(({ role }) => <div key={role.id} className="flex items-center justify-between rounded border border-[var(--line)] px-3 py-2 text-xs"><span>{role.name}</span><Button type="button" variant="secondary" onClick={() => { setAssigningUser(null); setRemovingRole({ user: assigningUser, role }); }}>Remove</Button></div>)}
+      </div>
+      <Form onSubmit={(event) => void assignRole(assigningUser.id, event)} className="space-y-4">
+        <SelectField label="Add role" name="roleId" required defaultValue=""><option value="" disabled>Select role</option>{(roles.data ?? []).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</SelectField>
+        <Field label="Approved permission-change request ID" name="approvalId" required />
+        <Notice tone="info">Role changes require a distinct approved permission-change request linked to this user. The request title must identify the role assignment or removal.</Notice>
+        {error && <Notice>{error}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setAssigningUser(null)}>Close</Button><Button disabled={saving}>{saving ? "Assigning…" : "Assign role"}</Button></div>
+      </Form>
+    </Modal>}
+    {removingRole && <Modal title={`Remove ${removingRole.role.name} role`} onClose={() => setRemovingRole(null)}><Form onSubmit={(event) => void removeRole(event)} className="space-y-4"><Notice tone="info">Removing this role requires a distinct approved permission-change request linked to the user, with a title identifying the role removal.</Notice><Field label="Approved request ID" name="approvalId" required />{error && <Notice>{error}</Notice>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setRemovingRole(null)}>Cancel</Button><Button variant="danger" disabled={saving}>{saving ? "Removing…" : "Remove role"}</Button></div></Form></Modal>}
     {activityUser && <Modal title={`Activity · ${activityUser.name}`} onClose={() => { setActivityUser(null); setActivity(null); }}><div className="max-h-[65vh] space-y-5 overflow-y-auto text-xs"><h3 className="font-semibold text-slate-800">Login history</h3>{activity?.loginHistory.map((event) => <p key={event.id} className="border-b border-[var(--line)] pb-2">{event.success ? "Successful login" : "Failed login"} · {new Date(event.createdAt).toLocaleString()} · {event.ipAddress ?? "Unknown IP"}</p>)}{activity && activity.loginHistory.length === 0 && <p className="text-slate-500">No login history recorded.</p>}<h3 className="font-semibold text-slate-800">Audit activity</h3>{activity?.audit.map((event) => <p key={event.id} className="border-b border-[var(--line)] pb-2">{event.action} · {new Date(event.createdAt).toLocaleString()}</p>)}{error && <Notice>{error}</Notice>}</div></Modal>}
     {sessionsUser && <Modal title={`Sessions · ${sessionsUser.name}`} onClose={() => setSessionsUser(null)}><div className="max-h-[65vh] space-y-3 overflow-y-auto">{sessions.map((session) => <div key={session.id} className="rounded border border-[var(--line)] p-3 text-xs"><p className="font-medium">{session.userAgent || "Unknown device"}</p><p className="mt-1 text-slate-500">{session.ipAddress ?? "Unknown IP"} · Last used {new Date(session.lastUsedAt).toLocaleString()}</p><p className="mt-1 text-slate-500">{session.revokedAt ? "Revoked" : `Expires ${new Date(session.expiresAt).toLocaleString()}`}</p>{!session.revokedAt && <Button variant="secondary" onClick={() => void revokeSession(session)}>Revoke session</Button>}</div>)}{sessions.length === 0 && <p className="text-xs text-slate-500">No sessions found.</p>}{error && <Notice>{error}</Notice>}</div></Modal>}
   </ModulePage>;
