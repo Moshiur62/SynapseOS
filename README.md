@@ -183,10 +183,11 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 ### Identity-management file map
 
 - Persistence and role bootstrap: `backend/prisma/schema.prisma`, `backend/prisma/migrations/20261226020000_auth_identity_management/migration.sql`, `backend/prisma/seed.ts`.
-- Login, recovery, invitation, cookies and database-backed sessions: `backend/src/modules/auth/`, `backend/src/middleware/authenticate.ts`, `backend/src/shared/email.ts`, `backend/src/config/env.ts`.
-- User lifecycle, authorization, audit and HR-created accounts: `backend/src/modules/admin/`, `backend/src/modules/employees/employee.service.ts`.
-- Sign-in/recovery/invitation screens and user administration: `frontend/src/app/login/page.tsx`, `frontend/src/app/forgot-password/page.tsx`, `frontend/src/app/reset-password/page.tsx`, `frontend/src/app/accept-invitation/page.tsx`, `frontend/src/components/settings-client.tsx`, `frontend/src/components/app-shell.tsx`, `frontend/src/lib/api.ts`.
-- Email/runtime configuration: `backend/package.json`, `backend/package-lock.json`, `backend/.env.example`, `.env.example`, `docker-compose.yml`, `backend/Dockerfile`, `backend/.dockerignore`, `frontend/.dockerignore`.
+- Authentication and email: `backend/src/modules/auth/auth.service.ts`, `backend/src/modules/auth/auth.controller.ts`, `backend/src/modules/auth/auth.routes.ts`, `backend/src/modules/auth/auth.types.ts`, `backend/src/modules/auth/auth.validation.ts`, `backend/src/middleware/authenticate.ts`, `backend/src/shared/email.ts`, `backend/src/config/env.ts`.
+- Admin and employee lifecycle: `backend/src/modules/admin/admin.service.ts`, `backend/src/modules/admin/admin.controller.ts`, `backend/src/modules/admin/admin.routes.ts`, `backend/src/modules/admin/admin.validation.ts`, `backend/src/modules/employees/employee.service.ts`.
+- Frontend auth and user management: `frontend/src/app/login/page.tsx`, `frontend/src/app/forgot-password/page.tsx`, `frontend/src/app/reset-password/page.tsx`, `frontend/src/app/accept-invitation/page.tsx`, `frontend/src/components/settings-client.tsx`, `frontend/src/components/app-shell.tsx`, `frontend/src/lib/api.ts`.
+- Email/runtime/build configuration: `backend/package.json`, `backend/package-lock.json`, `backend/.env.example`, `.env.example`, `docker-compose.yml`, `backend/Dockerfile`, `backend/.dockerignore`, `frontend/.dockerignore`.
+- Project documentation: `README.md`, `VERIFICATION.md`.
 
 ## Verification
 See `VERIFICATION.md` for the checks completed and the environment limitations. Run API, authorization and browser workflow tests before production use.
