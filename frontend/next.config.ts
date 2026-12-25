@@ -1,5 +1,8 @@
-import type { NextConfig } from "next"; const config: NextConfig = {
+import type { NextConfig } from "next";
+
+const config: NextConfig = {
   distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
+  output: "standalone",
 };
 
 export default config;

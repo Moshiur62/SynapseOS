@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { login } from "@/lib/api";
@@ -36,7 +37,7 @@ export default function LoginPage() {
     <main className="grid min-h-screen bg-white lg:grid-cols-[1fr_1fr]">
       <section className="hidden flex-col justify-between bg-[#111a2e] p-12 text-white lg:flex">
         <div className="flex items-center gap-3">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-500 font-bold">S</span>
+          <span className="grid h-9 w-9 place-items-center overflow-hidden rounded-lg bg-white"><Image src="/synapseos-symbol.png" alt="" width={34} height={38} /></span>
           <span className="text-lg font-semibold">Synapse<span className="text-blue-300">OS</span></span>
         </div>
         <div className="max-w-lg">
@@ -49,7 +50,7 @@ export default function LoginPage() {
       <section className="flex items-center justify-center px-6 py-12">
         <div className="w-full max-w-[390px]">
           <div className="mb-9 flex items-center gap-3 lg:hidden">
-            <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#315efb] font-bold text-white">S</span>
+            <span className="grid h-9 w-9 place-items-center overflow-hidden rounded-lg bg-white"><Image src="/synapseos-symbol.png" alt="" width={34} height={38} /></span>
             <span className="text-lg font-semibold">SynapseOS</span>
           </div>
           <div className="mb-8">

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   Activity, Bot, BriefcaseBusiness, CheckSquare, ClipboardCheck, FileText,
@@ -57,7 +58,7 @@ export function Sidebar({ open, onClose, user }: { open: boolean; onClose: () =>
       <aside className={`fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col bg-[var(--nav)] text-white transition-transform lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex h-[72px] items-center justify-between border-b border-white/10 px-6">
           <Link href="/dashboard" onClick={onClose} className="flex items-center gap-3">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-blue-500 font-bold">S</span>
+            <span className="grid h-8 w-8 place-items-center overflow-hidden rounded-lg bg-white"><Image src="/synapseos-symbol.png" alt="" width={28} height={31} /></span>
             <span className="text-[16px] font-semibold tracking-tight">Synapse<span className="text-blue-300">OS</span></span>
           </Link>
           <button onClick={onClose} className="lg:hidden" aria-label="Close navigation"><X size={19} /></button>

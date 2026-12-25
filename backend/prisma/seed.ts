@@ -111,13 +111,16 @@ async function main() {
   const adminRole = rolesByName.get("ADMIN");
   if (!adminRole) throw new Error("ADMIN role was not seeded");
 
+  const passwordHash = await bcrypt.hash(password, 12);
   const admin = await prisma.user.upsert({
     where: { email },
-    update: {},
+    update: process.env.SEED_ADMIN_PASSWORD
+      ? { name: "SynapseOS Admin", passwordHash }
+      : {},
     create: {
       name: "SynapseOS Admin",
       email,
-      passwordHash: await bcrypt.hash(password, 12),
+      passwordHash,
       roles: { create: { roleId: adminRole.id } },
     },
   });

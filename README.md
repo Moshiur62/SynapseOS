@@ -35,18 +35,35 @@ SynapseOS is a modular software-firm management ERP MVP. The repository contains
 - Node.js 20+
 - PostgreSQL 15+ (or Docker Desktop)
 - Python 3.11+
+- Docker Engine and Docker Compose v2 (recommended for the all-in-one setup)
 
-## Start PostgreSQL
-From the repository root:
+## Quick start with Docker Compose
+
+The easiest way to run the complete workspace is Docker Compose. From the repository root, create a private environment file and replace the example values with strong unique secrets:
 
 ```bash
-docker compose up -d postgres
+cp .env.example .env
+chmod 600 .env
 ```
 
-If Docker is unavailable, install PostgreSQL locally and create a database named `synapseos`.
-If you use the configured Neon database, you do not need to run PostgreSQL locally.
+Then start the services:
 
-## Start the backend (Windows PowerShell)
+```bash
+docker compose up -d --build
+docker compose exec backend npm run db:seed
+```
+
+Open the public company website at `http://localhost:3000`; the workspace is at `http://localhost:3000/login`. The backend is at `http://localhost:5000` and the AI Engine health endpoint is at `http://localhost:8000/health`.
+
+The seed administrator email and password are the `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` values in the local `.env` file. Keep that file private. If you change those values after seeding, run the seed command again to update the admin password. Change the seed password before using real company data.
+
+The AI Engine requires a working OpenAI-compatible provider. For a local Ollama installation, start Ollama on the host, install the model named by `OPENAI_MODEL`, and keep the example base URL. Otherwise configure the provider URL, model, and key in `.env`. The AI health endpoint can report healthy even when no language-model provider is reachable.
+
+## Start services without Docker
+
+Install PostgreSQL 15+ locally and create a database named `synapseos` (or use a configured hosted PostgreSQL database). Then configure the backend environment and run migrations and seed.
+
+### Backend (PowerShell)
 
 ```powershell
 cd backend
@@ -62,13 +79,8 @@ npm run dev
 Backend: `http://localhost:5000`  
 Health: `http://localhost:5000/api/v1/health`
 
-Local seed login:
-- Email: `admin@synapseos.local`
-- Password: `ChangeMe123!`
+### Frontend
 
-Change the seed credentials before using real data. You can override them with `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` before running the seed.
-
-## Start the frontend
 Open another terminal:
 
 ```powershell
@@ -79,9 +91,9 @@ npm run dev
 ```
 
 Frontend: `http://localhost:3000`  
-Sign in using the local seed credentials above.
+Sign in with the credentials configured for the backend seed.
 
-## Start the AI Engine
+### AI Engine
 Open another terminal:
 
 ```powershell
